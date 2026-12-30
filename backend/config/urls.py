@@ -38,5 +38,6 @@ urlpatterns = [
     path("api/panel/", include("apps.core.admin_urls")),
     path("api/files/", include("apps.core.file_urls")),
     path("api/support/contact/", contact_message_create_view, name="contact-message-create"),
+    path("api/analytics/", include("apps.core.analytics_urls")),
     path("api/auth/", include("apps.accounts.urls")),
 ]

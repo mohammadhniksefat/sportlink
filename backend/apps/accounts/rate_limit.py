@@ -124,6 +124,10 @@ AUTH_RATE_LIMITS: dict[str, tuple[RateLimitRule, RateLimitRule]] = {
         RateLimitRule(scope="file_up_ip", limit=25, window_seconds=900),
         RateLimitRule(scope="file_up_user", limit=15, window_seconds=900),
     ),
+    "club_metric": (
+        RateLimitRule(scope="metric_ip", limit=120, window_seconds=300),
+        RateLimitRule(scope="metric_ip_club", limit=60, window_seconds=300),
+    ),
 }
 
 _PROCESS_LOCK = threading.Lock()

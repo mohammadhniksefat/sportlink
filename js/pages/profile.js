@@ -11,6 +11,7 @@ import {
   exportCurrentUserData,
   changePassword,
 } from '../auth.js';
+import { getUsers, saveUsers } from '../storage.js';
 import {
   deleteUserAvatar,
   exportUserProfileData,
@@ -339,11 +340,27 @@ export async function initProfilePage() {
     if (!fn.valid || !ln.valid || !em.valid || !bioValid) return;
 
     if (!backendMode) {
+      const updatedUser = {
+        ...user,
+        firstName: fn.value,
+        lastName: ln.value,
+        email: em.normalized,
+        bio: bioRaw,
+      };
+      const users = getUsers();
+      const idx = users.findIndex((u) => u.id === user.id);
+      if (idx >= 0) {
+        users[idx] = { ...users[idx], firstName: fn.value, lastName: ln.value, email: em.normalized, bio: bioRaw };
+        saveUsers(users);
+      }
+      user = updatedUser;
+      if (avatarPreview) avatarPreview.innerHTML = renderAvatarInner(user);
       if (alertEl) {
-        alertEl.className = 'form-alert is-info';
-        alertEl.textContent = 'اطلاعات معتبر است، اما چون با حساب واقعی وارد نشده‌اید روی سرور ذخیره نشد.';
+        alertEl.className = 'form-alert is-success';
+        alertEl.textContent = 'تغییرات پروفایل با موفقیت در حالت نمایشی ذخیره شد.';
         alertEl.hidden = false;
       }
+      showToast({ type: 'success', message: 'اطلاعات پروفایل با موفقیت ذخیره شد.' });
       isDirty = false;
       return;
     }
@@ -483,6 +500,15 @@ export async function initProfilePage() {
     }
 
     if (hasError) return;
+
+    if (!backendMode) {
+      if (pwdAlertEl) {
+        pwdAlertEl.className = 'form-alert is-info';
+        pwdAlertEl.textContent = 'حساب‌های نمایشی در مرورگر رمز عبور ذخیره نمی‌کنند؛ تغییر واقعی رمز عبور پس از اتصال به سرور Django فعال می‌شود.';
+        pwdAlertEl.hidden = false;
+      }
+      return;
+    }
 
     pwdBusy = true;
     setButtonLoading(pwdSubmitBtn, true, 'در حال ذخیره...');

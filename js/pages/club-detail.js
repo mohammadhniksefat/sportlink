@@ -16,7 +16,11 @@ import { getQueryParam } from '../router.js';
 import { isClubFavorite, toggleClubFavoriteAsync } from '../favorites.js';
 import { isInCompare, toggleCompareClubAsync } from '../comparison.js';
 import { escapeHtml, openModal, showToast } from '../components/ui.js';
-import { fetchApiClub } from '../api/catalog.js';
+import {
+  fetchApiClub,
+  recordApiClubPhoneClick,
+  recordApiClubView,
+} from '../api/catalog.js';
 
 const API_MODE = import.meta.env.VITE_USE_API_CLUBS === 'true';
 
@@ -72,15 +76,16 @@ function renderError(root, message, onRetry = null) {
 }
 
 function renderClub(root, club, { analytics = 'local', warning = '', onRetry = null } = {}) {
-  // Increment view count (aggregated metric only) for LocalStorage-backed clubs.
-  // In API mode analytics are intentionally not written locally until a server
-  // endpoint exists, so the catalog data is not mutated from the browser.
+  // Increment view count (aggregated metric only): LocalStorage in local mode,
+  // or fire-and-forget server endpoint in API mode.
   if (analytics === 'local') {
     const allClubs = getClubs();
     const updatedClubs = allClubs.map((c) =>
       c.id === club.id ? { ...c, viewsCount: (c.viewsCount || 0) + 1 } : c
     );
     saveClubs(updatedClubs);
+  } else if (analytics === 'api') {
+    void recordApiClubView(club.apiId || club.id);
   }
 
   document.title = `${club.name} | SPORTLINK`;
@@ -386,13 +391,14 @@ function renderClub(root, club, { analytics = 'local', warning = '', onRetry = n
   }
 
   // Phone click counter (MVP analytics: page views + phone clicks).
-  // LocalStorage writes are skipped in API mode until a server endpoint exists.
   document.getElementById('club-phone-reveal-btn')?.addEventListener('click', () => {
     if (analytics === 'local') {
       const latest = getClubs().map((c) =>
         c.id === club.id ? { ...c, phoneClicks: (c.phoneClicks || 0) + 1 } : c
       );
       saveClubs(latest);
+    } else if (analytics === 'api') {
+      void recordApiClubPhoneClick(club.apiId || club.id);
     }
     showToast({
       type: 'info',

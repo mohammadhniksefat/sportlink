@@ -9,6 +9,7 @@ import { getPublishedClubs, saveClubs, getClubs } from '../storage.js';
 import {
   fetchCatalogPage,
   fetchCatalogReferenceData,
+  recordApiSearchImpressions,
   resolveCatalogSource,
 } from '../api/catalog.js';
 import {
@@ -277,6 +278,7 @@ export function initClubsPage() {
   // Search Box (Stage 1 + Stage 2 + clear value on leave)
   // Tracks the last query that was actually counted, so re-submits don't inflate stats.
   let lastCountedQuery = '';
+  let pendingApiImpressionQuery = '';
   bindSearchBox({
     inputEl: searchInput,
     dropdownEl: searchDropdown,
@@ -295,6 +297,8 @@ export function initClubsPage() {
         if (!apiMode) {
           const matched = sortClubs(filterClubs(getPublishedClubs(), state, sports), state.sortBy, term);
           saveClubs(recordSearchImpressions(getClubs(), matched.map((c) => c.id), term));
+        } else {
+          pendingApiImpressionQuery = lastCountedQuery;
         }
       }
 
@@ -519,6 +523,14 @@ export function initClubsPage() {
       apiFailed = false;
       lastApiSignature = getApiSignature();
       setApiStatus('ready');
+
+      if (!append && pendingApiImpressionQuery && pendingApiImpressionQuery === String(state.query || '').trim()) {
+        pendingApiImpressionQuery = '';
+        const impressionIds = result.clubs.map((c) => c.apiId || c.id).filter(Boolean);
+        if (impressionIds.length > 0) {
+          void recordApiSearchImpressions(impressionIds);
+        }
+      }
     } catch (error) {
       if (error?.name === 'AbortError' || sequence !== apiRequestSeq) return;
 

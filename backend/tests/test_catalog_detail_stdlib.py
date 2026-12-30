@@ -510,6 +510,7 @@ class CatalogDetailWiringTests(unittest.TestCase):
                 ("api/panel/", None),
                 ("api/files/", None),
                 ("api/support/contact/", "contact_message_create_view"),
+                ("api/analytics/", None),
                 ("api/auth/", None),
             ],
         )

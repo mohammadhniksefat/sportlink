@@ -4,7 +4,7 @@
  */
 
 import { getCurrentUser, isBackendSessionUser } from '../auth.js';
-import { getReports, getPublishedClubs } from '../storage.js';
+import { getReports, saveReports, getPublishedClubs, getCurrentJalaliDate } from '../storage.js';
 import { createUserReport, fetchUserReports, uploadPrivateAttachment } from '../api/user.js';
 import { resolveClubDirectory, findClubInDirectory } from '../api/resolver.js';
 import { validateRequiredText } from '../validation.js';
@@ -188,11 +188,33 @@ export async function initReportPage() {
     if (!clubId || !vDesc.valid) return;
 
     if (!backendMode) {
+      const club = selectableClubs.find((c) => c.id === clubId);
+      const catLabel = REPORT_CATEGORIES.find((cat) => cat.key === category)?.label || 'سایر موارد';
+      const evidenceFile = evidenceInput?.files?.[0] || null;
+      const reports = getReports();
+      reports.unshift({
+        id: `rep-${Date.now()}`,
+        clubId,
+        clubName: club?.name || 'باشگاه انتخاب‌شده',
+        userId: user.id,
+        reporterName: `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'کاربر',
+        category: catLabel,
+        description: vDesc.value,
+        evidenceName: evidenceFile ? `${evidenceFile.name} (ذخیره‌نشده روی سرور)` : '',
+        status: 'در انتظار بررسی',
+        adminReply: '',
+        submittedAtJalali: getCurrentJalaliDate(),
+      });
+      saveReports(reports);
+      formEl.reset();
+      if (evidenceHint) evidenceHint.textContent = '';
       if (statusEl) {
-        statusEl.className = 'form-alert is-info';
-        statusEl.textContent = 'در حالت آزمایشی گزارش روی سرور ثبت نمی‌شود.';
+        statusEl.className = 'form-alert is-success';
+        statusEl.textContent = 'گزارش شما با موفقیت در حالت نمایشی ثبت شد و در صف بررسی مدیریت قرار گرفت.';
         statusEl.hidden = false;
       }
+      showToast({ type: 'success', message: 'گزارش شما با موفقیت ثبت شد.' });
+      void renderMyReports();
       return;
     }
 
@@ -208,7 +230,7 @@ export async function initReportPage() {
       const res = await createUserReport({
         clubId,
         category,
-        description: vDesc.normalized,
+        description: vDesc.value,
         evidenceFileId,
       });
       formEl.reset();

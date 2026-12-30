@@ -4,9 +4,13 @@
  */
 
 import { getCurrentUser } from '../auth.js';
+import { getContactMessages, saveContactMessages, getCurrentJalaliTimestamp } from '../storage.js';
 import { submitContactMessage } from '../api/user.js';
 import { validateRequiredText, validateEmail } from '../validation.js';
 import { showToast, setButtonLoading } from '../components/ui.js';
+
+const DEMO_CONTACT_FALLBACK =
+  Boolean(import.meta.env?.DEV) && import.meta.env?.VITE_USE_API_CLUBS !== 'true';
 
 export function initContactPage() {
   const form = document.getElementById('contact-form');
@@ -46,15 +50,38 @@ export function initContactPage() {
 
     if (!vName.valid || !vEmail.valid || !vSubject.valid || !vMsg.valid) return;
 
+    if (DEMO_CONTACT_FALLBACK) {
+      const messages = getContactMessages();
+      messages.unshift({
+        id: `msg-${Date.now()}`,
+        senderName: vName.value,
+        senderEmail: vEmail.normalized,
+        subject: vSubject.value,
+        message: vMsg.value,
+        userId: user?.id || null,
+        status: 'جدید',
+        submittedAtJalali: getCurrentJalaliTimestamp(),
+      });
+      saveContactMessages(messages.slice(0, 100));
+      form.reset();
+      if (successAlert) {
+        successAlert.className = 'form-alert is-success';
+        successAlert.textContent = 'پیام شما با موفقیت در حالت نمایشی ثبت شد. تیم پشتیبانی SPORTLINK به‌زودی بررسی خواهد کرد.';
+        successAlert.hidden = false;
+      }
+      showToast({ type: 'success', message: 'پیام شما با موفقیت ثبت شد.' });
+      return;
+    }
+
     submitting = true;
     setButtonLoading(submitBtn, true, 'در حال ارسال...');
 
     try {
       const res = await submitContactMessage({
-        senderName: vName.normalized,
+        senderName: vName.value,
         senderEmail: vEmail.normalized,
-        subject: vSubject.normalized,
-        message: vMsg.normalized,
+        subject: vSubject.value,
+        message: vMsg.value,
       });
       form.reset();
       if (successAlert) {

@@ -4,7 +4,14 @@
  */
 
 import { getCurrentUser, isBackendSessionUser } from '../auth.js';
-import { getManagementRequests, getPublishedClubs } from '../storage.js';
+import {
+  getClubs,
+  saveClubs,
+  getManagementRequests,
+  saveManagementRequests,
+  getPublishedClubs,
+  getCurrentJalaliDate,
+} from '../storage.js';
 import { resolveClubDirectory } from '../api/resolver.js';
 import { fetchCatalogReferenceData } from '../api/catalog.js';
 import {
@@ -168,7 +175,25 @@ export async function initManagementRequestPage() {
     if (!listEl) return;
     if (!backendMode) {
       const relevant = getManagementRequests().filter((r) => r.userId === user.id);
-      paintRequests(relevant, []);
+      const localRegs = getClubs()
+        .filter((c) => c.submittedByUserId === user.id)
+        .map((c) => ({
+          id: c.id,
+          name: c.name,
+          status:
+            c.status === 'published'
+              ? 'منتشرشده'
+              : c.status === 'rejected'
+                ? 'ردشده'
+                : 'در انتظار بررسی',
+          statusKey: c.status,
+          clubTypeName: c.type || '—',
+          neighborhoodName: c.neighborhood || '—',
+          fullAddress: c.fullAddress || c.shortAddress || '',
+          createdAtJalali: c.createdAtJalali || '',
+          rejectionReason: c.rejectionReason || '',
+        }));
+      paintRequests(relevant, localRegs);
       return;
     }
 
@@ -210,11 +235,33 @@ export async function initManagementRequestPage() {
     if (!fn.valid || !ln.valid || !mob.valid || !cn.valid) return;
 
     if (!backendMode) {
+      const documentFile = documentInput?.files?.[0] || null;
+      const requests = getManagementRequests();
+      requests.unshift({
+        id: `mreq-${Date.now()}`,
+        userId: user.id,
+        firstName: fn.value,
+        lastName: ln.value,
+        mobile: mob.normalized,
+        clubId: clubSelectEl?.value || '',
+        clubName: cn.value,
+        documentName: documentFile ? `${documentFile.name} (نمونه)` : '',
+        status: 'در انتظار بررسی',
+        reason: '',
+        submittedAtJalali: getCurrentJalaliDate(),
+      });
+      saveManagementRequests(requests);
+      formEl.reset();
+      if (firstEl) firstEl.value = user.firstName || '';
+      if (lastEl) lastEl.value = user.lastName || '';
+      if (mobileEl) mobileEl.value = user.mobile || '';
       if (statusEl) {
-        statusEl.className = 'form-alert is-info';
-        statusEl.textContent = 'در حالت آزمایشی درخواست مدیریت روی سرور ثبت نمی‌شود.';
+        statusEl.className = 'form-alert is-success';
+        statusEl.textContent = 'درخواست مدیریت باشگاه با موفقیت در حالت نمایشی ثبت شد و در صف بررسی مدیر قرار گرفت.';
         statusEl.hidden = false;
       }
+      showToast({ type: 'success', message: 'درخواست مدیریت باشگاه با موفقیت ثبت شد.' });
+      void renderRequests();
       return;
     }
 
@@ -238,10 +285,10 @@ export async function initManagementRequestPage() {
       }
       const res = await createUserManagementRequest({
         clubId: clubSelectEl?.value || null,
-        firstName: fn.normalized,
-        lastName: ln.normalized,
+        firstName: fn.value,
+        lastName: ln.value,
         mobile: mob.normalized,
-        clubName: cn.normalized,
+        clubName: cn.value,
         documentFileId,
       });
       formEl.reset();
@@ -283,7 +330,7 @@ export async function initManagementRequestPage() {
     const vName = validateRequiredText(ncName?.value, 'نام مجموعه', 2, 100);
     const vAddr = validateRequiredText(ncAddr?.value, 'آدرس در مشهد', 5, 160);
     const vPhone = validateRequiredText(ncPhone?.value, 'شماره تماس', 6, 30);
-    const phoneDigits = vPhone.valid ? vPhone.normalized.replace(/\D/g, '') : '';
+    const phoneDigits = vPhone.valid ? vPhone.value.replace(/\D/g, '') : '';
     const phoneDigitsValid = vPhone.valid && phoneDigits.length >= 6 && phoneDigits.length <= 15;
     const vDesc = validateRequiredText(ncDesc?.value, 'توضیحات', 10, 500);
 
@@ -299,11 +346,45 @@ export async function initManagementRequestPage() {
     if (!vName.valid || !vAddr.valid || !phoneDigitsValid || !vDesc.valid) return;
 
     if (!backendMode) {
+      const allClubs = getClubs();
+      allClubs.unshift({
+        id: `club-pending-${Date.now()}`,
+        name: vName.value,
+        type: ncType?.value || CLUB_TYPES[0],
+        city: 'مشهد',
+        neighborhood: ncNeighborhood?.value || MASHHAD_NEIGHBORHOODS[0],
+        shortAddress: vAddr.value,
+        fullAddress: vAddr.value,
+        locationHint: '',
+        shortDescription: vDesc.value.slice(0, 140),
+        description: vDesc.value,
+        sports: [],
+        facilities: [],
+        hours: {},
+        priceInfo: { hasPrice: false, label: 'استعلام قیمت' },
+        phone: vPhone.value,
+        images: ['/src/assets/images/club_fitness_strength_1795330271048.jpg'],
+        social: {},
+        status: 'pending',
+        isFeatured: false,
+        submittedByUserId: user.id,
+        createdAtJalali: getCurrentJalaliDate(),
+        views: 0,
+        searchImpressions: 0,
+        phoneClicks: 0,
+      });
+      saveClubs(allClubs);
+      newClubForm.reset();
       if (newClubStatusEl) {
-        newClubStatusEl.className = 'form-alert is-info';
-        newClubStatusEl.textContent = 'در حالت آزمایشی درخواست ثبت مجموعه جدید روی سرور ارسال نمی‌شود. لطفاً با حساب کاربری متصل به سرور وارد شوید.';
+        newClubStatusEl.className = 'form-alert is-success';
+        newClubStatusEl.textContent = 'درخواست ثبت مجموعه جدید با موفقیت در حالت نمایشی ثبت شد و در صف بررسی مدیر قرار گرفت.';
         newClubStatusEl.hidden = false;
       }
+      showToast({
+        type: 'success',
+        message: 'درخواست ثبت مجموعه جدید در صف بررسی مدیر سامانه قرار گرفت.',
+      });
+      void renderRequests();
       return;
     }
 
@@ -311,12 +392,12 @@ export async function initManagementRequestPage() {
     setButtonLoading(newClubSubmitBtn, true, 'در حال ارسال درخواست...');
     try {
       const res = await createUserClubRegistration({
-        name: vName.normalized,
+        name: vName.value,
         neighborhood: ncNeighborhood?.value || '',
         clubType: ncType?.value || '',
-        fullAddress: vAddr.normalized,
-        phone: vPhone.normalized,
-        description: vDesc.normalized,
+        fullAddress: vAddr.value,
+        phone: vPhone.value,
+        description: vDesc.value,
       });
       newClubForm.reset();
       if (newClubStatusEl) {

@@ -37,6 +37,19 @@ function resolveApiProxyTarget(rawValue: string | undefined): string {
     ) {
       throw new Error('unsupported_target');
     }
+    const controlPlanePort = process.env.CONTROL_PLANE_PORT?.trim() || '';
+    const isLoopback =
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '::1' ||
+      parsed.hostname === '[::1]';
+    const effectivePort = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+    if (controlPlanePort && isLoopback && effectivePort === controlPlanePort) {
+      console.warn(
+        `[SPORTLINK Vite] Ignoring VITE_API_PROXY_TARGET pointing to control-plane port ${controlPlanePort}. Falling back to local dev API stub.`
+      );
+      return '';
+    }
     return candidate;
   } catch {
     console.warn(
@@ -51,6 +64,11 @@ export default defineConfig(({ mode }) => {
   const apiProxyTarget = resolveApiProxyTarget(
     process.env.VITE_API_PROXY_TARGET ?? fileEnv.VITE_API_PROXY_TARGET
   );
+  // Without a reachable Django backend, keep the built-in LocalStorage catalog mode active
+  // even if the container environment sets VITE_USE_API_CLUBS=true.
+  if (!apiProxyTarget) {
+    process.env.VITE_USE_API_CLUBS = 'false';
+  }
   const disableHmr = (process.env.DISABLE_HMR ?? fileEnv.DISABLE_HMR) === 'true';
 
   return {

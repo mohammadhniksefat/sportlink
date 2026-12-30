@@ -188,6 +188,7 @@ class CatalogReferenceRoutingTests(unittest.TestCase):
             "api/panel/",
             "api/files/",
             "api/support/contact/",
+            "api/analytics/",
             "api/auth/",
         }
         self.assertEqual(set(routes), expected)

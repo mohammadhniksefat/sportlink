@@ -42,8 +42,8 @@ export function renderFooter() {
             <h3 class="footer-heading">ارتباط رسمی</h3>
             <ul class="footer-links">
               <li>منطقه فعالیت فعلی: مشهد، ایران</li>
-              <li>ایمیل: <span class="en-wordmark">info-placeholder@sportlink.ir</span></li>
-              <li>تلفن: ۰۵۱-۰۰۰۰۰۰۰۰ (پلیسهولدر)</li>
+              <li>ایمیل: <span class="en-wordmark">info@sportlink.ir</span></li>
+              <li>پشتیبانی: <a href="/pages/contact.html" style="color:var(--accent-gold);">فرم تماس با ما</a></li>
               <li>شبکه‌های اجتماعی: <span class="en-wordmark">@sportlink.ir</span></li>
             </ul>
           </div>

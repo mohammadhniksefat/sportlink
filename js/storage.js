@@ -41,6 +41,7 @@ export const KEYS = {
   NOTIFICATIONS_USER_PREFIX: `${PREFIX}notifications_user_`,
   ACTIVITY_LOGS: `${PREFIX}activity_logs`,
   SETTINGS: `${PREFIX}settings`,
+  CONTACT_MESSAGES: `${PREFIX}contact_messages`,
 };
 
 const SENSITIVE_USER_FIELDS = ['password', 'demoVerifier', 'token', 'accessToken', 'refreshToken', 'apiKey', 'secret'];
@@ -211,6 +212,14 @@ export function getReports() {
 
 export function saveReports(list) {
   return writeRecordList(KEYS.REPORTS, list);
+}
+
+export function getContactMessages() {
+  return readRecordList(KEYS.CONTACT_MESSAGES, []);
+}
+
+export function saveContactMessages(list) {
+  return writeRecordList(KEYS.CONTACT_MESSAGES, list);
 }
 
 function isNotificationRecord(value) {

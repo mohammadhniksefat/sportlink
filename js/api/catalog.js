@@ -401,3 +401,59 @@ export async function fetchCatalogReferenceData(options = {}) {
   };
   return referenceCache;
 }
+
+const ANALYTICS_ENDPOINT = '/api/analytics/';
+const MAX_IMPRESSION_BATCH = 50;
+
+export async function recordApiClubView(identifier, options = {}) {
+  const clean = String(identifier || '').trim();
+  if (!clean) return false;
+  try {
+    await apiRequest(`${ANALYTICS_ENDPOINT}clubs/${encodeURIComponent(clean)}/view/`, {
+      method: 'POST',
+      timeout: 5000,
+      retries: 0,
+      ...options,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function recordApiClubPhoneClick(identifier, options = {}) {
+  const clean = String(identifier || '').trim();
+  if (!clean) return false;
+  try {
+    await apiRequest(`${ANALYTICS_ENDPOINT}clubs/${encodeURIComponent(clean)}/phone-click/`, {
+      method: 'POST',
+      timeout: 5000,
+      retries: 0,
+      ...options,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function recordApiSearchImpressions(identifiers, options = {}) {
+  if (!Array.isArray(identifiers) || identifiers.length === 0) return 0;
+  const uniqueIds = Array.from(
+    new Set(identifiers.map((id) => String(id || '').trim()).filter(Boolean))
+  ).slice(0, MAX_IMPRESSION_BATCH);
+  if (uniqueIds.length === 0) return 0;
+
+  try {
+    const payload = await apiRequest(`${ANALYTICS_ENDPOINT}search-impressions/`, {
+      method: 'POST',
+      body: { club_ids: uniqueIds },
+      timeout: 5000,
+      retries: 0,
+      ...options,
+    });
+    return Number(payload?.recorded) || 0;
+  } catch {
+    return 0;
+  }
+}
