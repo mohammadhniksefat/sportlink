@@ -5,6 +5,7 @@ rolls every test back so no data is persisted."""
 from __future__ import annotations
 
 from contextlib import contextmanager
+import os
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
@@ -22,7 +23,8 @@ from apps.core.models import City
 
 
 def _assert_test_database() -> None:
-    assert connection.settings_dict["NAME"] == "sportlink_test", (
+    expected_name = os.environ.get("SPORTLINK_TEST_DB_NAME", "sportlink_test")
+    assert connection.settings_dict["NAME"] == expected_name, (
         "Refusing to run against a non-test database"
     )
     assert connection.settings_dict["ENGINE"] == "django.db.backends.postgresql"

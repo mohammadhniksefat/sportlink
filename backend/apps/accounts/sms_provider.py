@@ -82,12 +82,16 @@ class ConsoleSmsProvider:
 
     def send_otp(self, *, mobile: str, code: str, purpose: str) -> SmsDeliveryResult:
         del code  # Never log or print OTP codes.
-        logger.info(
-            "SPORTLINK OTP queued [console mode] [%s] mobile=%s",
+        logger.warning(
+            "SPORTLINK OTP delivery disabled [console mode] [%s] mobile=%s",
             purpose,
             mask_mobile(mobile),
         )
-        return SmsDeliveryResult(provider=self.name, message_id=None, accepted=True)
+        raise SmsDeliveryError(
+            "حالت کنسول پیامک ارسال نمی‌کند؛ برای OTP از provider آزمایشی یا درگاه پیکربندی‌شده استفاده کنید.",
+            code="sms_delivery_disabled",
+            retryable=False,
+        )
 
 
 class UnconfiguredSmsProvider:
@@ -116,6 +120,14 @@ class HttpTransport(Protocol):
         url: str,
         payload: Mapping[str, object],
         headers: Mapping[str, str],
+        timeout: float,
+    ) -> tuple[int, str]: ...
+
+    def post_form(
+        self,
+        *,
+        url: str,
+        payload: Mapping[str, str],
         timeout: float,
     ) -> tuple[int, str]: ...
 
@@ -177,6 +189,47 @@ class UrllibHttpTransport:
             return int(exc.code), raw
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             # Do NOT mark ambiguous network timeouts retryable so callers avoid duplicate SMS dispatch.
+            is_timeout = isinstance(exc, TimeoutError) or (
+                isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, TimeoutError)
+            )
+            raise SmsDeliveryError(
+                "خطا در برقراری ارتباط با درگاه پیامک.",
+                code="sms_gateway_timeout" if is_timeout else "sms_gateway_unreachable",
+                retryable=False,
+            ) from exc
+
+    def post_form(
+        self,
+        *,
+        url: str,
+        payload: Mapping[str, str],
+        timeout: float,
+    ) -> tuple[int, str]:
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme != "https" or not parsed.netloc:
+            raise SmsDeliveryError("آدرس امن درگاه پیامک معتبر نیست.", code="sms_invalid_endpoint", retryable=False)
+        body = urllib.parse.urlencode(dict(payload)).encode("ascii")
+        req = urllib.request.Request(
+            url=url,
+            data=body,
+            method="POST",
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded; charset=utf-8",
+                "Accept": "application/json",
+            },
+        )
+        try:
+            with self._opener.open(req, timeout=timeout) as resp:
+                status_code = int(resp.getcode() or 200)
+                raw = resp.read(8192).decode("utf-8", errors="replace")
+                return status_code, raw
+        except urllib.error.HTTPError as exc:
+            try:
+                raw = exc.read(2048).decode("utf-8", errors="replace")
+            except Exception:
+                raw = ""
+            return int(exc.code), raw
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
             is_timeout = isinstance(exc, TimeoutError) or (
                 isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, TimeoutError)
             )
@@ -432,12 +485,118 @@ class GenericHttpSmsProvider:
         )
 
 
+class KavenegarVerifyLookupProvider:
+    """Kavenegar Pattern/Verify Lookup adapter using the server-side API key."""
+
+    name = "kavenegar"
+
+    def __init__(
+        self,
+        *,
+        api_url: str,
+        api_key: str,
+        otp_template: str,
+        timeout_seconds: float = DEFAULT_SMS_TIMEOUT_SECONDS,
+        transport: HttpTransport | None = None,
+    ) -> None:
+        self.api_url = str(api_url or "https://api.kavenegar.com").strip().rstrip("/")
+        self.api_key = str(api_key or "").strip()
+        self.otp_template = str(otp_template or "").strip()
+        self.timeout_seconds = max(1.0, min(float(timeout_seconds or DEFAULT_SMS_TIMEOUT_SECONDS), 30.0))
+        self.transport = transport or UrllibHttpTransport()
+        parsed = urllib.parse.urlparse(self.api_url)
+        if parsed.scheme != "https" or not parsed.netloc or parsed.query or parsed.fragment:
+            raise SmsDeliveryError("نشانی امن کاوه‌نگار معتبر نیست.", code="sms_invalid_endpoint", retryable=False)
+        if not self.api_key or not self.otp_template:
+            raise SmsDeliveryError(
+                "کلید API و الگوی OTP کاوه‌نگار باید پیکربندی شوند.",
+                code="sms_provider_not_configured",
+                retryable=False,
+            )
+        if not re.fullmatch(r"[A-Za-z0-9-]{1,100}", self.otp_template):
+            raise SmsDeliveryError(
+                "نام الگوی OTP کاوه‌نگار معتبر نیست.",
+                code="sms_invalid_template",
+                retryable=False,
+            )
+
+    def send_otp(self, *, mobile: str, code: str, purpose: str) -> SmsDeliveryResult:
+        del purpose  # The approved provider template owns the message text.
+        key_path = urllib.parse.quote(self.api_key, safe="")
+        url = f"{self.api_url}/v1/{key_path}/verify/lookup.json"
+        payload = {"receptor": mobile, "token": code, "template": self.otp_template}
+        status_code, raw_body = self.transport.post_form(
+            url=url,
+            payload=payload,
+            timeout=self.timeout_seconds,
+        )
+        if not 200 <= status_code < 300:
+            logger.warning(
+                "Kavenegar OTP gateway rejected request http_status=%s mobile=%s",
+                status_code,
+                mask_mobile(mobile),
+            )
+            if status_code in {401, 403}:
+                error_code = "sms_provider_auth_failed"
+            elif status_code in {408, 504}:
+                error_code = "sms_gateway_timeout"
+            else:
+                error_code = "sms_gateway_rejected"
+            raise SmsDeliveryError(
+                "درگاه کاوه‌نگار درخواست ارسال OTP را نپذیرفت.",
+                code=error_code,
+                retryable=False,
+            )
+
+        try:
+            response = json.loads(str(raw_body or ""))
+        except (ValueError, TypeError) as exc:
+            raise SmsDeliveryError(
+                "پاسخ کاوه‌نگار در قالب JSON معتبر نبود.",
+                code="sms_gateway_invalid_response",
+                retryable=False,
+            ) from exc
+        result = response.get("return") if isinstance(response, dict) else None
+        provider_status = result.get("status") if isinstance(result, dict) else None
+        try:
+            provider_status = int(provider_status)
+        except (TypeError, ValueError):
+            provider_status = None
+        if provider_status != 200:
+            logger.warning(
+                "Kavenegar OTP gateway rejected request provider_status=%s mobile=%s",
+                provider_status if provider_status is not None else "invalid",
+                mask_mobile(mobile),
+            )
+            if provider_status in {408, 504}:
+                error_code = "sms_gateway_timeout"
+            elif provider_status in {401, 403}:
+                error_code = "sms_provider_auth_failed"
+            else:
+                error_code = "sms_gateway_rejected"
+            raise SmsDeliveryError(
+                "کاوه‌نگار ارسال OTP را تأیید نکرد.",
+                code=error_code,
+                retryable=False,
+            )
+        entries = response.get("entries") if isinstance(response, dict) else None
+        entry = entries[0] if isinstance(entries, list) and entries else entries
+        message_id = entry.get("messageid") if isinstance(entry, dict) else None
+        logger.info("SPORTLINK SMS OTP accepted [%s] mobile=%s provider=%s", "verify_lookup", mask_mobile(mobile), self.name)
+        return SmsDeliveryResult(
+            provider=self.name,
+            message_id=str(message_id)[:120] if message_id is not None else None,
+            accepted=True,
+        )
+
+
 def build_sms_provider(
     *,
     delivery_mode: str,
     provider_name: str = "",
     api_url: str = "",
     api_key: str = "",
+    otp_template: str = "",
     sender_line: str = "",
     timeout_seconds: float = DEFAULT_SMS_TIMEOUT_SECONDS,
     auth_mode: str = DEFAULT_SMS_AUTH_MODE,
@@ -452,6 +611,15 @@ def build_sms_provider(
         return ConsoleSmsProvider()
 
     chosen = str(provider_name or "http").strip().lower()
+    if chosen in {"kavenegar", "kavenegar_compatible"}:
+        if not str(api_key or "").strip() or not str(otp_template or "").strip():
+            return UnconfiguredSmsProvider()
+        return KavenegarVerifyLookupProvider(
+            api_url=api_url or "https://api.kavenegar.com",
+            api_key=api_key,
+            otp_template=otp_template,
+            timeout_seconds=timeout_seconds,
+        )
     if chosen in {"", "http", "generic_http"}:
         if not str(api_url or "").strip() or not str(api_key or "").strip():
             return UnconfiguredSmsProvider()
@@ -479,6 +647,7 @@ def get_configured_sms_provider() -> SmsProvider:
         provider_name=getattr(settings, "SMS_PROVIDER", ""),
         api_url=getattr(settings, "SMS_API_URL", ""),
         api_key=getattr(settings, "SMS_API_KEY", ""),
+        otp_template=getattr(settings, "SMS_OTP_TEMPLATE", ""),
         sender_line=getattr(settings, "SMS_SENDER_LINE", ""),
         timeout_seconds=getattr(settings, "SMS_TIMEOUT_SECONDS", DEFAULT_SMS_TIMEOUT_SECONDS),
         auth_mode=getattr(settings, "SMS_AUTH_MODE", DEFAULT_SMS_AUTH_MODE),

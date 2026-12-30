@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 from contextlib import nullcontext
+from datetime import datetime, timezone as dt_timezone
 import sys
 import types
 import unittest
@@ -57,8 +58,9 @@ def _ensure_django_stubs() -> None:
     tz_mod = sys.modules.get("django.utils.timezone")
     if tz_mod is None:
         tz_mod = types.ModuleType("django.utils.timezone")
-        tz_mod.now = lambda: "2026-12-23T01:00:00+00:00"
         sys.modules["django.utils.timezone"] = tz_mod
+    if not hasattr(tz_mod, "now"):
+        tz_mod.now = lambda: datetime(2026, 12, 23, 1, 0, tzinfo=dt_timezone.utc)
 
     utils_mod.timezone = tz_mod
     django_mod.db = db_mod
@@ -282,6 +284,8 @@ class NotificationsAndFormsTests(unittest.TestCase):
         def handler(sql, _params):
             if "SELECT id, name" in sql:
                 return {"rows": [(club_id, "باشگاه نمونه")]}
+            if "SELECT manager_user_id" in sql:
+                return {"rows": [(None,)]}
             if "WHERE club_id = %s AND status = 'approved'" in sql:
                 return {"rows": [("approved",)]}
             return {"rows": []}

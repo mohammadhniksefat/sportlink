@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 
 from config.env_validation import build_cache_config, validate_env_config
+from config.logging_config import build_logging_config
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BASE_DIR.parent
@@ -36,6 +37,7 @@ OTP_DELIVERY_MODE = ENV_CONFIG.otp_delivery_mode
 SMS_PROVIDER = ENV_CONFIG.sms_provider
 SMS_API_URL = ENV_CONFIG.sms_api_url
 SMS_API_KEY = ENV_CONFIG.sms_api_key
+SMS_OTP_TEMPLATE = ENV_CONFIG.sms_otp_template
 SMS_SENDER_LINE = ENV_CONFIG.sms_sender_line
 SMS_TIMEOUT_SECONDS = ENV_CONFIG.sms_timeout_seconds
 SMS_AUTH_MODE = ENV_CONFIG.sms_auth_mode
@@ -105,6 +107,7 @@ DATABASES = {
         "PASSWORD": ENV_CONFIG.pg_password,
         "HOST": ENV_CONFIG.pg_host,
         "PORT": str(ENV_CONFIG.pg_port),
+        "TIME_ZONE": ENV_CONFIG.timezone,
         "CONN_MAX_AGE": 60,
         "CONN_HEALTH_CHECKS": True,
         "OPTIONS": {
@@ -199,6 +202,7 @@ if not DEBUG:
 
 if not DEBUG and ENV_CONFIG.trust_proxy_ssl:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = True
 
 # Internationalization & Timezone
 LANGUAGE_CODE = "fa-ir"
@@ -220,3 +224,5 @@ REST_FRAMEWORK = {
     ],
     "EXCEPTION_HANDLER": "config.exceptions.sportlink_exception_handler",
 }
+
+LOGGING = build_logging_config(debug=DEBUG)

@@ -168,12 +168,18 @@ class Stage4DependenciesAndEnvTests(unittest.TestCase):
             validate_env_config({"DJANGO_DEBUG": "true", "SMS_MAX_RETRIES": "5"})
         with self.assertRaises(ConfigValidationError):
             validate_env_config({"DJANGO_DEBUG": "true", "SMS_SUCCESS_FIELD": "bad field"})
+        with self.assertRaises(ConfigValidationError):
+            validate_env_config({"DJANGO_DEBUG": "true", "SMS_PROVIDER": "unknown"})
+        with self.assertRaises(ConfigValidationError):
+            validate_env_config({"DJANGO_DEBUG": "true", "SMS_OTP_TEMPLATE": "invalid template"})
 
         cfg = validate_env_config(
             {
                 "DJANGO_DEBUG": "true",
                 "SMS_AUTH_MODE": "custom",
                 "SMS_AUTH_HEADER_NAME": "X-Gateway-Token",
+                "SMS_PROVIDER": "kavenegar",
+                "SMS_OTP_TEMPLATE": "sportlinkverify",
                 "SMS_SUCCESS_FIELD": "data.accepted",
                 "SMS_MAX_RETRIES": "1",
                 "OBJECT_STORAGE_ENDPOINT": "not-a-url",
@@ -183,6 +189,8 @@ class Stage4DependenciesAndEnvTests(unittest.TestCase):
             }
         )
         self.assertEqual(cfg.sms_auth_mode, "custom")
+        self.assertEqual(cfg.sms_provider, "kavenegar")
+        self.assertEqual(cfg.sms_otp_template, "sportlinkverify")
         self.assertEqual(cfg.sms_max_retries, 1)
         self.assertFalse(cfg.object_storage_send_acl)
         self.assertFalse(cfg.object_storage_configured)
@@ -559,6 +567,7 @@ class Stage4ContractAndEnvExampleTests(unittest.TestCase):
             "SMS_PROVIDER=",
             "SMS_API_URL=",
             "SMS_API_KEY=",
+            "SMS_OTP_TEMPLATE=",
             "SMS_SENDER_LINE=",
             "SMS_AUTH_MODE=",
             "SMS_AUTH_HEADER_NAME=",
@@ -579,6 +588,7 @@ class Stage4ContractAndEnvExampleTests(unittest.TestCase):
         self.assertIn("CLUB_IMAGE_STORAGE_CONFIGURED = ENV_CONFIG.object_storage_configured", settings_src)
         self.assertIn("OBJECT_STORAGE_SEND_ACL = ENV_CONFIG.object_storage_send_acl", settings_src)
         self.assertIn("SMS_AUTH_MODE = ENV_CONFIG.sms_auth_mode", settings_src)
+        self.assertIn("SMS_OTP_TEMPLATE = ENV_CONFIG.sms_otp_template", settings_src)
         self.assertIn("SMS_MAX_RETRIES = ENV_CONFIG.sms_max_retries", settings_src)
 
         storage_src = (BACKEND_DIR / "apps" / "core" / "storage.py").read_text(encoding="utf-8")

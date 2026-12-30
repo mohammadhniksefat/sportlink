@@ -29,12 +29,13 @@ Set real values strictly in the target secret manager or staging `.env` (never c
 - `REQUIRE_SHARED_CACHE=true`
 
 ### SMS OTP Provider
-- `OTP_DELIVERY_MODE=sms` (`console` only in isolated local dev; never logs OTP code)
-- `SMS_PROVIDER=http`
-- `SMS_API_URL=https://sms-gateway.example.com/v1/send`
-- `SMS_API_KEY=<secret>`
-- `SMS_SENDER_LINE=<optional sender line>`
+- `OTP_DELIVERY_MODE=sms`
+- Kavenegar Verify Lookup: `SMS_PROVIDER=kavenegar`, `SMS_API_URL=https://api.kavenegar.com`, `SMS_API_KEY=<secret>`, `SMS_OTP_TEMPLATE=<approved-template>`
+- Generic JSON gateway: `SMS_PROVIDER=http`, `SMS_API_URL=https://sms-gateway.example.com/v1/send`, `SMS_API_KEY=<secret>`
+- `SMS_SENDER_LINE=<optional; generic gateway only>`
 - `SMS_TIMEOUT_SECONDS=8`
+- Use the provider mock tests for staging preparation; never run a credentialed OTP request to test without owner approval because it sends a real message. `console` mode rejects OTP requests and does not claim delivery.
+- Full Persian setup guide: `backend/docs/sms-otp-setup-fa.md`
 
 ### Object Storage (optional; disabled with honest HTTP 501 until set)
 - `OBJECT_STORAGE_ENDPOINT=https://s3.example.com`

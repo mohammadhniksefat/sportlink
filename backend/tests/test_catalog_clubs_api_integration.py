@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import os
 from uuid import uuid4
 
 import pytest
@@ -18,7 +19,8 @@ from rest_framework.test import APIClient
 
 def _assert_test_database() -> None:
     name = connection.settings_dict["NAME"]
-    assert name == "sportlink_test", f"Refusing to run against non-test database: {name}"
+    expected_name = os.environ.get("SPORTLINK_TEST_DB_NAME", "sportlink_test")
+    assert name == expected_name, f"Refusing to run against non-test database: {name}"
     assert connection.settings_dict["ENGINE"] == "django.db.backends.postgresql"
 
 
@@ -467,19 +469,19 @@ def pagination_data(db_access):
 
 
 def test_integration_default_city_returns_only_published_non_deleted(core_data) -> None:
-    response = APIClient().get("/api/catalog/clubs/", {"city": "mashhad"})
+    response = APIClient().get(
+        "/api/catalog/clubs/",
+        {"city": "mashhad", "neighborhood": "test-neighborhood-1"},
+    )
     assert response.status_code == 200
     body = response.json()
     ids = {row["id"] for row in body["results"]}
     assert core_data["club_pending"] not in ids
     assert core_data["club_deleted"] not in ids
-    # The default city is mashhad, so the other-city fixture is not included.
+    # A unique neighborhood isolates the fixture from pre-existing QA rows while
+    # the explicit city still verifies the public Mashhad scope.
     assert core_data["club_c"] not in ids
-    assert {
-        core_data["club_a"],
-        core_data["club_b"],
-        core_data["club_private"],
-    } <= ids
+    assert {core_data["club_a"], core_data["club_private"]} <= ids
     assert body["count"] == len(ids)
 
 
@@ -533,39 +535,59 @@ def test_integration_filters_city_neighborhood_sport_type_and_facilities(core_da
 def test_integration_price_boundaries_and_null_maximum(price_data) -> None:
     client = APIClient()
 
-    response = client.get("/api/catalog/clubs/", {"price": "under_1m"})
+    response = client.get(
+        "/api/catalog/clubs/", {"type": "test-price-type", "price": "under_1m"}
+    )
     assert _ids(response) == {price_data["p1"]}
 
-    response = client.get("/api/catalog/clubs/", {"price": "1m_2m"})
+    response = client.get(
+        "/api/catalog/clubs/", {"type": "test-price-type", "price": "1m_2m"}
+    )
     assert _ids(response) == {
         price_data["p1"],
         price_data["p2"],
         price_data["p4"],
     }
 
-    response = client.get("/api/catalog/clubs/", {"price": "over_2m"})
+    response = client.get(
+        "/api/catalog/clubs/", {"type": "test-price-type", "price": "over_2m"}
+    )
     assert _ids(response) == {price_data["p2"], price_data["p3"]}
 
-    response = client.get("/api/catalog/clubs/", {"price": "inquiry_only"})
+    response = client.get(
+        "/api/catalog/clubs/", {"type": "test-price-type", "price": "inquiry_only"}
+    )
     assert _ids(response) == {price_data["p5"]}
 
 
 def test_integration_farsi_search_and_percent_underscore_escaping(search_data) -> None:
     client = APIClient()
 
-    response = client.get("/api/catalog/clubs/", {"q": "ورزشی"})
+    response = client.get(
+        "/api/catalog/clubs/", {"neighborhood": "test-search-neighborhood", "q": "ورزشی"}
+    )
     assert _ids(response) == {search_data["farsi"]}
 
-    response = client.get("/api/catalog/clubs/", {"q": "%"})
+    response = client.get(
+        "/api/catalog/clubs/", {"neighborhood": "test-search-neighborhood", "q": "%"}
+    )
     assert _ids(response) == {search_data["farsi"]}
 
-    response = client.get("/api/catalog/clubs/", {"q": "_"})
+    response = client.get(
+        "/api/catalog/clubs/", {"neighborhood": "test-search-neighborhood", "q": "_"}
+    )
     assert _ids(response) == {search_data["farsi"]}
 
-    response = client.get("/api/catalog/clubs/", {"q": "100%_test"})
+    response = client.get(
+        "/api/catalog/clubs/",
+        {"neighborhood": "test-search-neighborhood", "q": "100%_test"},
+    )
     assert _ids(response) == {search_data["farsi"]}
 
-    response = client.get("/api/catalog/clubs/", {"q": "%'; DROP TABLE clubs; --"})
+    response = client.get(
+        "/api/catalog/clubs/",
+        {"neighborhood": "test-search-neighborhood", "q": "%'; DROP TABLE clubs; --"},
+    )
     assert response.status_code == 200
     assert response.json()["results"] == []
 
@@ -575,7 +597,7 @@ def test_integration_sorting_pagination_and_out_of_range_page(pagination_data) -
 
     response = client.get(
         "/api/catalog/clubs/",
-        {"sort": "alpha_asc", "page": "1", "page_size": "12"},
+        {"type": "test-pagination-type", "sort": "alpha_asc", "page": "1", "page_size": "12"},
     )
     body = response.json()
     assert body["count"] == 15
@@ -584,7 +606,7 @@ def test_integration_sorting_pagination_and_out_of_range_page(pagination_data) -
 
     response = client.get(
         "/api/catalog/clubs/",
-        {"sort": "alpha_asc", "page": "2", "page_size": "12"},
+        {"type": "test-pagination-type", "sort": "alpha_asc", "page": "2", "page_size": "12"},
     )
     body = response.json()
     assert body["current_page"] == 2
@@ -592,7 +614,7 @@ def test_integration_sorting_pagination_and_out_of_range_page(pagination_data) -
 
     response = client.get(
         "/api/catalog/clubs/",
-        {"sort": "alpha_asc", "page": "3", "page_size": "12"},
+        {"type": "test-pagination-type", "sort": "alpha_asc", "page": "3", "page_size": "12"},
     )
     body = response.json()
     assert body["count"] == 15
@@ -602,7 +624,7 @@ def test_integration_sorting_pagination_and_out_of_range_page(pagination_data) -
 
     response = client.get(
         "/api/catalog/clubs/",
-        {"sort": "alpha_desc", "page": "1", "page_size": "12"},
+        {"type": "test-pagination-type", "sort": "alpha_desc", "page": "1", "page_size": "12"},
     )
     assert response.json()["results"][0]["name"] == "Club 15"
 

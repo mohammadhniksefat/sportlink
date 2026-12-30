@@ -1,0 +1,42 @@
+warning: in the working copy of '.env.example', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'db/repositories.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'js/app.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'js/auth.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'js/components/header.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'js/filters.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'js/pages/club-detail.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'js/pages/clubs.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'js/pages/compare.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'js/pages/favorites.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'js/pages/login.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'js/pages/register.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'js/pages/report.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'js/router.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'package.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'pages/register.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/core.test.mjs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/db-schema.test.mjs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tsconfig.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'vite.config.ts', LF will be replaced by CRLF the next time Git touches it
+ .env.example             |  11 [32m+[m
+ .gitignore               |   5 [32m+[m
+ bun.lock                 | 664 [31m-----------------------------------------------[m
+ db/repositories.ts       |  12 [32m+[m[31m-[m
+ js/app.js                |  59 [32m++[m[31m---[m
+ js/auth.js               | 405 [32m+++++++++++++++++++++++++++[m[31m--[m
+ js/components/header.js  |  21 [32m+[m[31m-[m
+ js/filters.js            |   2 [32m+[m[31m-[m
+ js/pages/club-detail.js  | 166 [32m+++++++++[m[31m---[m
+ js/pages/clubs.js        | 184 [32m++++++++++++[m[31m-[m
+ js/pages/compare.js      |  69 [32m+++[m[31m--[m
+ js/pages/favorites.js    |  60 [32m++++[m[31m-[m
+ js/pages/login.js        |  16 [32m+[m[31m-[m
+ js/pages/register.js     | 333 [32m++++++++++++++++++[m[31m------[m
+ js/pages/report.js       |  42 [32m++[m[31m-[m
+ js/router.js             |   5 [32m+[m[31m-[m
+ pages/register.html      |  22 [32m+[m[31m-[m
+ tests/core.test.mjs      | 128 [32m++++++++[m[31m-[m
+ tests/db-schema.test.mjs |   4 [32m+[m[31m-[m
+ vite.config.ts           |   6 [32m+[m
+ 20 files changed, 1320 insertions(+), 894 deletions(-)

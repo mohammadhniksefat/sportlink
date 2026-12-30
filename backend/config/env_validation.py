@@ -31,6 +31,7 @@ _DISALLOWED_PLACEHOLDER_SECRETS = {
 }
 _SMS_AUTH_MODES = {"bearer", "x_api_key", "both", "custom"}
 _SMS_PAYLOAD_MODES = {"generic"}
+_SMS_PROVIDERS = {"", "http", "generic_http", "kavenegar", "kavenegar_compatible"}
 _HTTP_HEADER_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
 _JSON_FIELD_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")
 
@@ -112,6 +113,7 @@ class ValidatedEnvConfig:
     sms_provider: str = ""
     sms_api_url: str = ""
     sms_api_key: str = ""
+    sms_otp_template: str = ""
     sms_sender_line: str = ""
     sms_timeout_seconds: float = 8.0
     sms_auth_mode: str = "bearer"
@@ -288,8 +290,15 @@ def validate_env_config(env: Mapping[str, str]) -> ValidatedEnvConfig:
 
     # SMS provider configuration (credentials remain strictly env-based)
     sms_provider = (env.get("SMS_PROVIDER") or "").strip().lower()
+    if sms_provider not in _SMS_PROVIDERS:
+        raise ConfigValidationError(
+            f"SMS_PROVIDER must be one of {sorted(_SMS_PROVIDERS)}, got {sms_provider!r}"
+        )
     sms_api_url = (env.get("SMS_API_URL") or "").strip()
     sms_api_key = (env.get("SMS_API_KEY") or "").strip()
+    sms_otp_template = (env.get("SMS_OTP_TEMPLATE") or "").strip()
+    if sms_otp_template and not re.fullmatch(r"[A-Za-z0-9-]{1,100}", sms_otp_template):
+        raise ConfigValidationError("SMS_OTP_TEMPLATE must contain only English letters, digits, or hyphens.")
     sms_sender_line = (env.get("SMS_SENDER_LINE") or "").strip()
     raw_sms_timeout = (env.get("SMS_TIMEOUT_SECONDS") or "8").strip()
     try:
@@ -364,6 +373,7 @@ def validate_env_config(env: Mapping[str, str]) -> ValidatedEnvConfig:
         sms_provider=sms_provider,
         sms_api_url=sms_api_url,
         sms_api_key=sms_api_key,
+        sms_otp_template=sms_otp_template,
         sms_sender_line=sms_sender_line,
         sms_timeout_seconds=sms_timeout_seconds,
         sms_auth_mode=sms_auth_mode,

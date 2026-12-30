@@ -7,7 +7,7 @@ import logging
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
@@ -21,7 +21,9 @@ from apps.accounts.rate_limit import (  # noqa: E402
 from apps.accounts.sms_provider import (  # noqa: E402
     ConsoleSmsProvider,
     GenericHttpSmsProvider,
+    KavenegarVerifyLookupProvider,
     SmsDeliveryError,
+    UrllibHttpTransport,
     UnconfiguredSmsProvider,
     build_sms_provider,
     mask_mobile,
@@ -51,6 +53,12 @@ class _FakeHttpTransport:
 
     def post_json(self, *, url, payload, headers, timeout):  # type: ignore[no-untyped-def]
         self.calls.append({"url": url, "payload": payload, "headers": headers, "timeout": timeout})
+        if self.exc is not None:
+            raise self.exc
+        return self.status_code, self.body
+
+    def post_form(self, *, url, payload, timeout):  # type: ignore[no-untyped-def]
+        self.calls.append({"url": url, "payload": payload, "timeout": timeout})
         if self.exc is not None:
             raise self.exc
         return self.status_code, self.body
@@ -102,8 +110,9 @@ class SmsProviderTests(unittest.TestCase):
 
         provider = ConsoleSmsProvider()
         with self.assertLogs("sportlink.otp.sms", level=logging.INFO) as ctx:
-            res = provider.send_otp(mobile="09151234567", code="987654", purpose="login")
-        self.assertTrue(res.accepted)
+            with self.assertRaises(SmsDeliveryError) as err:
+                provider.send_otp(mobile="09151234567", code="987654", purpose="login")
+        self.assertEqual(err.exception.code, "sms_delivery_disabled")
         joined = "\n".join(ctx.output)
         self.assertNotIn("987654", joined)
         self.assertNotIn("09151234567", joined)
@@ -156,6 +165,101 @@ class SmsProviderTests(unittest.TestCase):
         )
         with self.assertRaises(SmsDeliveryError):
             net_provider.send_otp(mobile="09151234567", code="112233", purpose="register")
+
+    def test_kavenegar_verify_lookup_uses_pattern_and_redacts_otp_and_key(self) -> None:
+        transport = _FakeHttpTransport(
+            body='{"return":{"status":200,"message":"ok"},"entries":[{"messageid":9876}]}'
+        )
+        provider = KavenegarVerifyLookupProvider(
+            api_url="https://api.kavenegar.com",
+            api_key="fake-key-never-log",
+            otp_template="sportlinkverify",
+            timeout_seconds=7,
+            transport=transport,
+        )
+        with self.assertLogs("sportlink.otp.sms", level=logging.INFO) as captured:
+            result = provider.send_otp(mobile="09151234567", code="321654", purpose="login")
+
+        self.assertEqual(result.provider, "kavenegar")
+        self.assertEqual(result.message_id, "9876")
+        self.assertEqual(transport.calls[0]["url"], "https://api.kavenegar.com/v1/fake-key-never-log/verify/lookup.json")
+        self.assertEqual(
+            transport.calls[0]["payload"],
+            {"receptor": "09151234567", "token": "321654", "template": "sportlinkverify"},
+        )
+        self.assertEqual(transport.calls[0]["timeout"], 7.0)
+        logs = "\n".join(captured.output)
+        self.assertNotIn("321654", logs)
+        self.assertNotIn("fake-key-never-log", logs)
+        self.assertIn("***4567", logs)
+
+    def test_kavenegar_handles_missing_credentials_timeout_and_provider_errors(self) -> None:
+        unconfigured = build_sms_provider(
+            delivery_mode="sms",
+            provider_name="kavenegar",
+            api_key="",
+            otp_template="sportlinkverify",
+        )
+        self.assertIsInstance(unconfigured, UnconfiguredSmsProvider)
+        with self.assertRaises(SmsDeliveryError) as missing_key:
+            unconfigured.send_otp(mobile="09151234567", code="123456", purpose="login")
+        self.assertEqual(missing_key.exception.code, "sms_provider_not_configured")
+
+        timed_out = KavenegarVerifyLookupProvider(
+            api_url="https://api.kavenegar.com",
+            api_key="fake-key",
+            otp_template="sportlinkverify",
+            transport=_FakeHttpTransport(exc=SmsDeliveryError("timeout", code="sms_gateway_timeout", retryable=False)),
+        )
+        with self.assertRaises(SmsDeliveryError) as timeout_error:
+            timed_out.send_otp(mobile="09151234567", code="123456", purpose="register")
+        self.assertEqual(timeout_error.exception.code, "sms_gateway_timeout")
+
+        rejected = KavenegarVerifyLookupProvider(
+            api_url="https://api.kavenegar.com",
+            api_key="fake-key",
+            otp_template="sportlinkverify",
+            transport=_FakeHttpTransport(body='{"return":{"status":403,"message":"invalid key"}}'),
+        )
+        with self.assertRaises(SmsDeliveryError) as provider_error:
+            rejected.send_otp(mobile="09151234567", code="123456", purpose="login")
+        self.assertEqual(provider_error.exception.code, "sms_provider_auth_failed")
+
+        malformed = KavenegarVerifyLookupProvider(
+            api_url="https://api.kavenegar.com",
+            api_key="fake-key",
+            otp_template="sportlinkverify",
+            transport=_FakeHttpTransport(body="not-json"),
+        )
+        with self.assertRaises(SmsDeliveryError) as response_error:
+            malformed.send_otp(mobile="09151234567", code="123456", purpose="login")
+        self.assertEqual(response_error.exception.code, "sms_gateway_invalid_response")
+
+    def test_kavenegar_transport_posts_form_without_network_access(self) -> None:
+        response = Mock()
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        response.getcode.return_value = 200
+        response.read.return_value = b'{"return":{"status":200}}'
+        transport = UrllibHttpTransport()
+        transport._opener.open = Mock(return_value=response)
+
+        status_code, body = transport.post_form(
+            url="https://api.kavenegar.com/v1/fake-key/verify/lookup.json",
+            payload={"receptor": "09151234567", "token": "123456", "template": "sportlinkverify"},
+            timeout=3.0,
+        )
+
+        self.assertEqual(status_code, 200)
+        self.assertIn('"status":200', body)
+        request = transport._opener.open.call_args.args[0]
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(request.get_header("Content-type"), "application/x-www-form-urlencoded; charset=utf-8")
+        self.assertEqual(
+            request.data,
+            b"receptor=09151234567&token=123456&template=sportlinkverify",
+        )
+        self.assertEqual(transport._opener.open.call_args.kwargs["timeout"], 3.0)
 
     def test_otp_service_rolls_back_undelivered_otp_on_sms_failure(self) -> None:
         src = (BACKEND_DIR / "apps" / "accounts" / "otp_service.py").read_text(encoding="utf-8")

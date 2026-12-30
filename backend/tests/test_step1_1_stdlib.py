@@ -54,6 +54,7 @@ class ScryptNodeCompatibilityTests(unittest.TestCase):
         proc = subprocess.run(
             ["node", "-e", node_script, secret, py_hash],
             cwd=str(PROJECT_ROOT),
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             check=True,
@@ -248,6 +249,7 @@ class SchemaAndNoMigrationGuardTests(unittest.TestCase):
             proc = subprocess.run(
                 [sys.executable, str(BACKEND_DIR / "manage.py"), *args],
                 cwd=str(BACKEND_DIR),
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
             )
@@ -257,6 +259,7 @@ class SchemaAndNoMigrationGuardTests(unittest.TestCase):
     def test_settings_disables_all_migration_modules_and_uses_safe_csrf(self) -> None:
         settings_src = (BACKEND_DIR / "config" / "settings.py").read_text(encoding="utf-8")
         self.assertIn('AUTH_USER_MODEL = "accounts.User"', settings_src)
+        self.assertIn('"TIME_ZONE": ENV_CONFIG.timezone', settings_src)
         self.assertIn('SESSION_ENGINE = "apps.accounts.session_store"', settings_src)
         self.assertIn("SESSION_COOKIE_HTTPONLY = True", settings_src)
         self.assertIn("CSRF_USE_SESSIONS = False", settings_src)

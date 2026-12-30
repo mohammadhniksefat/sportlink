@@ -16,7 +16,7 @@ import secrets
 from datetime import datetime, timedelta
 
 from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY
-from django.contrib.sessions.backends.base import CreateError, SessionBase
+from django.contrib.sessions.backends.base import CreateError, SessionBase, UpdateError
 from django.db import DatabaseError, IntegrityError, connection
 from django.utils import timezone
 
@@ -73,6 +73,7 @@ class SessionStore(SessionBase):
         super().__init__(session_key)
         self._client_user_agent = (user_agent or "")[:512]
         self._client_ip_address = ip_address
+        self._session_needs_create = False
 
     def __setitem__(self, key: str, value: object) -> None:
         if key not in ALLOWED_SESSION_KEYS:
@@ -131,6 +132,7 @@ class SessionStore(SessionBase):
     def create(self) -> None:
         for _ in range(MAX_CREATE_RETRIES):
             self._session_key = self._get_new_session_key()
+            self._session_needs_create = True
             self.modified = True
             if not self.get(SESSION_KEY):
                 return
@@ -208,6 +210,11 @@ class SessionStore(SessionBase):
             self._session_key = self._get_new_session_key()
             must_create = True
 
+        # Django's login() calls cycle_key() before it adds authentication keys.
+        # In this custom backend create() cannot persist an anonymous session, so
+        # remember that its newly allocated key still needs its first DB row.
+        must_create = must_create or self._session_needs_create
+
         token_digest = hash_session_token(self.session_key)
         now = timezone.now()
         timeout_minutes = self._get_session_timeout_minutes()
@@ -241,6 +248,7 @@ class SessionStore(SessionBase):
                     )
             except IntegrityError as exc:
                 raise CreateError from exc
+            self._session_needs_create = False
             return
 
         with connection.cursor() as cursor:
@@ -257,29 +265,10 @@ class SessionStore(SessionBase):
                 [str(user_id), now, expires_at, token_digest],
             )
             if cursor.rowcount == 0:
-                cursor.execute(
-                    """
-                    INSERT INTO user_sessions (
-                        user_id,
-                        token_hash,
-                        user_agent,
-                        ip_address,
-                        login_at,
-                        last_activity_at,
-                        expires_at
-                    )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    """,
-                    [
-                        str(user_id),
-                        token_digest,
-                        self._client_user_agent,
-                        self._client_ip_address,
-                        now,
-                        now,
-                        expires_at,
-                    ],
-                )
+                # Session was revoked or expired concurrently; never resurrect it or
+                # trigger an unhandled IntegrityError on unique token_hash.
+                self._session_key = None
+                raise UpdateError("Session was revoked or expired concurrently.")
 
     def delete(self, session_key: str | None = None) -> None:
         key = session_key if session_key is not None else self.session_key
